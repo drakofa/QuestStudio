@@ -17,8 +17,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.database import get_session
 from app.llm import llm
-from app.models import Specifications, PlayerCharacter
-from app.services import architect, dice, npc, orchestrator
+from app.models import (
+    Campaign,
+    Chat,
+    Message,
+    PlayerCharacter,
+    Specifications,
+    User,
+)
+from app.services import architect, dice, gameplay, npc, orchestrator
+from app.services.auth import (
+    create_access_token,
+    get_current_user,
+    hash_password,
+    verify_password,
+)
 
 router = APIRouter(prefix="/api", tags=["business"])
 
@@ -173,3 +186,244 @@ async def ai_ping(body: AiPingIn) -> dict:
         return {"ok": True, "reply": reply, "model": settings.ai_orchestrator_model}
     except Exception as exc:
         return {"ok": False, "error": str(exc)[:300]}
+
+
+# ==================== Задание 4: аккаунты, кампании, чат ====================
+
+class RegisterIn(BaseModel):
+    username: str = Field(min_length=3, max_length=64, pattern=r"^[\w.-]+$")
+    email: str = Field(min_length=5, max_length=255)
+    password: str = Field(min_length=8, max_length=128)
+
+
+class LoginIn(BaseModel):
+    username: str
+    password: str
+
+
+def _user_out(user: User) -> dict:
+    return {"id": str(user.id), "username": user.username, "email": user.email}
+
+
+@router.post("/auth/register", status_code=201)
+async def register(body: RegisterIn, session: AsyncSession = Depends(get_session)) -> dict:
+    """Регистрация нового пользователя + сразу выдача JWT-токена."""
+    from sqlalchemy.exc import IntegrityError
+
+    existing = (
+        await session.execute(
+            select(User).where(
+                (User.username == body.username) | (User.email == body.email.lower())
+            )
+        )
+    ).scalar_one_or_none()
+    if existing is not None:
+        raise HTTPException(status_code=409, detail="Имя пользователя или email уже занято")
+
+    user = User(
+        username=body.username,
+        email=body.email.lower(),
+        password=hash_password(body.password),
+    )
+    session.add(user)
+    try:
+        await session.commit()
+    except IntegrityError:
+        await session.rollback()
+        raise HTTPException(status_code=409, detail="Имя пользователя или email уже занято")
+    return {"token": create_access_token(user.id), "user": _user_out(user)}
+
+
+@router.post("/auth/login")
+async def login(body: LoginIn, session: AsyncSession = Depends(get_session)) -> dict:
+    """Вход по логину/паролю; возвращает JWT-токен."""
+    user = (
+        await session.execute(select(User).where(User.username == body.username))
+    ).scalar_one_or_none()
+    if user is None or not verify_password(body.password, user.password):
+        raise HTTPException(status_code=401, detail="Неверный логин или пароль")
+    return {"token": create_access_token(user.id), "user": _user_out(user)}
+
+
+@router.get("/auth/me")
+async def me(user: User = Depends(get_current_user)) -> dict:
+    """Профиль текущего пользователя (проверка валидности токена)."""
+    return _user_out(user)
+
+
+# ------------------------- кампании -------------------------
+
+class CampaignCreateIn(BaseModel):
+    prompt: str = Field(
+        default="Эпичное фэнтези-приключение в забытом королевстве",
+        max_length=2000,
+    )
+
+
+async def _get_owned_campaign(
+    campaign_id: uuid.UUID, user: User, session: AsyncSession
+) -> Campaign:
+    campaign = (
+        await session.execute(
+            select(Campaign).where(
+                Campaign.id == campaign_id,
+                Campaign.user_id == user.id,
+                Campaign.deleted_at.is_(None),
+            )
+        )
+    ).scalar_one_or_none()
+    if campaign is None:
+        raise HTTPException(status_code=404, detail="Кампания не найдена")
+    return campaign
+
+
+@router.post("/campaigns", status_code=201)
+async def create_campaign_for_user(
+    body: CampaignCreateIn,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    """Создать кампанию через Архитектора от имени вошедшего пользователя."""
+    return await architect.generate_campaign(session, body.prompt, owner=user)
+
+
+@router.get("/campaigns")
+async def list_campaigns(
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    rows = (
+        await session.execute(
+            select(Campaign)
+            .where(Campaign.user_id == user.id, Campaign.deleted_at.is_(None))
+            .order_by(Campaign.created_at.desc())
+        )
+    ).scalars().all()
+    return {
+        "items": [
+            {
+                "id": str(c.id),
+                "name": c.name,
+                "description": c.description,
+                "status": getattr(c.status, "value", c.status),
+                "created_at": c.created_at.isoformat(),
+            }
+            for c in rows
+        ]
+    }
+
+
+@router.get("/campaigns/{campaign_id}")
+async def campaign_details(
+    campaign_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    """Карточка кампании: мир, локации, квесты."""
+    from app.models import Location, Quest, World
+
+    campaign = await _get_owned_campaign(campaign_id, user, session)
+    world = None
+    locations: list = []
+    quests: list = []
+    if campaign.world_id is not None:
+        world = (
+            await session.execute(select(World).where(World.id == campaign.world_id))
+        ).scalar_one_or_none()
+        locations = (
+            await session.execute(
+                select(Location).where(Location.world_id == campaign.world_id)
+            )
+        ).scalars().all()
+        quests = (
+            await session.execute(select(Quest).where(Quest.world_id == campaign.world_id))
+        ).scalars().all()
+    return {
+        "id": str(campaign.id),
+        "name": campaign.name,
+        "description": campaign.description,
+        "status": getattr(campaign.status, "value", campaign.status),
+        "world": {"name": world.name, "history": world.history} if world else None,
+        "locations": [{"name": l.name, "description": l.description} for l in locations],
+        "quests": [
+            {"title": q.title, "description": q.description,
+             "status": getattr(q.status, "value", q.status)}
+            for q in quests
+        ],
+    }
+
+
+# ------------------------- игровой чат -------------------------
+
+class ChatOpenIn(BaseModel):
+    campaign_id: uuid.UUID
+
+
+class ChatMessageIn(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+
+
+async def _get_owned_chat(
+    chat_id: uuid.UUID, user: User, session: AsyncSession
+) -> tuple[Chat, Campaign]:
+    chat = (
+        await session.execute(select(Chat).where(Chat.id == chat_id))
+    ).scalar_one_or_none()
+    if chat is None or chat.campaign_id is None:
+        raise HTTPException(status_code=404, detail="Чат не найден")
+    campaign = await _get_owned_campaign(chat.campaign_id, user, session)
+    return chat, campaign
+
+
+@router.post("/chats", status_code=201)
+async def open_chat(
+    body: ChatOpenIn,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    """Открыть игровой чат внутри своей кампании."""
+    await _get_owned_campaign(body.campaign_id, user, session)
+    chat = Chat(campaign_id=body.campaign_id)
+    session.add(chat)
+    await session.commit()
+    return {"chat_id": str(chat.id)}
+
+
+@router.get("/chats/{chat_id}/messages")
+async def chat_history(
+    chat_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    chat, _ = await _get_owned_chat(chat_id, user, session)
+    rows = (
+        await session.execute(
+            select(Message)
+            .where(Message.chat_id == chat.id)
+            .order_by(Message.created_at)
+        )
+    ).scalars().all()
+    return {
+        "items": [
+            {
+                "id": str(m.id),
+                "sender": m.sender,
+                "text": m.text,
+                "created_at": m.created_at.isoformat(),
+            }
+            for m in rows
+        ]
+    }
+
+
+@router.post("/chats/{chat_id}/messages")
+async def send_chat_message(
+    chat_id: uuid.UUID,
+    body: ChatMessageIn,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    """Ход игрока: оркестратор решает, кто отвечает — НПС или Мастер игры."""
+    chat, campaign = await _get_owned_chat(chat_id, user, session)
+    turn = await gameplay.chat_turn(session, chat, campaign, body.text, user.username)
+    return turn

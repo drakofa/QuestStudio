@@ -74,7 +74,11 @@ def _fallback_content(request_text: str) -> dict[str, Any]:
     }
 
 
-async def generate_campaign(session: AsyncSession, request_text: str) -> dict[str, Any]:
+async def generate_campaign(
+    session: AsyncSession,
+    request_text: str,
+    owner: User | None = None,
+) -> dict[str, Any]:
     """Создать кампанию + мир + локации + квесты и сохранить в БД."""
     model_row = await _get_architect_model(session)
 
@@ -100,7 +104,7 @@ async def generate_campaign(session: AsyncSession, request_text: str) -> dict[st
     model_id = model_row.id if model_row else None
 
     # ---------- Сохранение в PostgreSQL ----------
-    user = await _demo_user(session)
+    user = owner if owner is not None else await _demo_user(session)
 
     world = World(
         name=w.get("name", "Неизвестный мир"),

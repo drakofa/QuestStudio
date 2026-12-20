@@ -52,6 +52,7 @@ async def speak(
     tag: str,
     message: str,
     chat_id: uuid.UUID | None = None,
+    player_name: str = "Игрок",
 ) -> dict:
     """НПС получает реплику игрока и отвечает в своей роли."""
     npc = (await session.execute(select(NPC).where(NPC.tag == tag))).scalar_one_or_none()
@@ -99,7 +100,7 @@ async def speak(
 
     session.add_all(
         [
-            Message(chat_id=chat.id, text=message, sender="Игрок"),
+            Message(chat_id=chat.id, text=message, sender=player_name),
             Message(chat_id=chat.id, text=reply, sender=npc.character.name, model_id=npc.generated_by),
         ]
     )

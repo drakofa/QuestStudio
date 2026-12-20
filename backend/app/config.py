@@ -32,5 +32,9 @@ class Settings(BaseSettings):
     ai_npc_model: str = "gpt-4o-mini"
     ai_npc_temperature: float = 0.9
 
+    # --- Задание 4: аутентификация (JWT) ---
+    jwt_secret: str = "dev-secret-change-me-in-production"
+    jwt_expire_days: int = 7
+
 
 settings = Settings()
