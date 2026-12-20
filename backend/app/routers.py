@@ -14,7 +14,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.database import get_session
+from app.llm import llm
 from app.models import Specifications, PlayerCharacter
 from app.services import architect, dice, npc, orchestrator
 
@@ -120,3 +122,54 @@ async def roll_dice(body: DiceIn, session: AsyncSession = Depends(get_session)) 
         disadvantage=body.disadvantage,
     )
     return {"engine": "script", "ability_used": ability_name, **result.to_dict()}
+
+
+# ------------------------- диагностика ИИ -------------------------
+
+class AiPingIn(BaseModel):
+    message: str = Field(default="Напиши одно слово: готов", max_length=500)
+
+
+@router.get("/ai/status")
+async def ai_status() -> dict:
+    """Текущее состояние ИИ-подключения (модели, базовый URL, режим)."""
+    return {
+        "llm_available": llm.available,
+        "mode": "LLM" if llm.available else "heuristic (без ключа API)",
+        "base_url": settings.ai_base_url or "https://api.openai.com/v1 (по умолчанию)",
+        "roles": {
+            "orchestrator": {
+                "model": settings.ai_orchestrator_model,
+                "temperature": settings.ai_orchestrator_temperature,
+            },
+            "architect": {
+                "model": settings.ai_architect_model,
+                "temperature": settings.ai_architect_temperature,
+            },
+            "npc": {
+                "model": settings.ai_npc_model,
+                "temperature": settings.ai_npc_temperature,
+            },
+        },
+    }
+
+
+@router.post("/ai/ping")
+async def ai_ping(body: AiPingIn) -> dict:
+    """Живая проверка связи с LLM через туннель/провайдер."""
+    if not llm.available:
+        raise HTTPException(
+            status_code=503,
+            detail="AI_API_KEY не настроен — проверьте файл .env и перезапустите backend",
+        )
+    try:
+        reply = await llm.complete(
+            system="Ты тестовый эндпоинт QuestStudio. Ответь коротко.",
+            user=body.message,
+            model=settings.ai_orchestrator_model,
+            temperature=0.0,
+            max_tokens=100,
+        )
+        return {"ok": True, "reply": reply, "model": settings.ai_orchestrator_model}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)[:300]}

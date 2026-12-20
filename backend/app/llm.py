@@ -18,9 +18,22 @@ _JSON_FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.MULTILINE)
 class LLMClient:
     """Обёртка над OpenAI-совместимым API."""
 
+    # Ключи-заглушки из шаблонов .env/.env.example — не считаются рабочими
+    _PLACEHOLDER_PREFIXES = ("sk-place", "sk-CHANGE", "sk-...")
+
     def __init__(self) -> None:
+        key = settings.ai_api_key.strip()
+        real_key = (
+            key
+            and not any(key.startswith(p) for p in self._PLACEHOLDER_PREFIXES)
+        )
         self._client = (
-            AsyncOpenAI(api_key=settings.ai_api_key) if settings.ai_api_key else None
+            AsyncOpenAI(
+                api_key=key,
+                base_url=settings.ai_base_url or None,  # туннель AITUNNEL и др.
+            )
+            if real_key
+            else None
         )
 
     @property

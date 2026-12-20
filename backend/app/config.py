@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     ai_model: str = "gpt-4o-mini"
 
     # --- Задание 3: отдельные модели и настройки для каждой ИИ-роли ---
+    # Базовый URL OpenAI-совместимого API (например, туннель AITUNNEL):
+    # пусто = официальный https://api.openai.com/v1
+    ai_base_url: str = ""
     # Оркестратор: быстрый дешёвый классификатор, температура минимальна
     ai_orchestrator_model: str = "gpt-4o-mini"
     ai_orchestrator_temperature: float = 0.0
