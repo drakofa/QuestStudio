@@ -189,14 +189,22 @@ async def ai_ping(body: AiPingIn) -> dict:
 
 
 @router.get("/ai/models")
-async def ai_models() -> dict:
-    """Какие модели доступны через текущий провайдер/туннель (AITUNNEL)."""
+async def ai_models(q: str = "") -> dict:
+    """Какие модели доступны через текущий провайдер/туннель (AITUNNEL).
+
+    Параметр q — фильтр по подстроке в id модели (например, ?q=qwen).
+    """
     if not llm.available:
         return {"available": False, "models": [], "hint": "Заполните AI_API_KEY в .env"}
     try:
-        page = await llm.list_models()
-        names = sorted(m.id for m in page)
-        return {"available": True, "models": names[:50], "total": len(names)}
+        names = await llm.list_models()
+        matched = [n for n in names if q.lower() in n.lower()] if q else names
+        return {
+            "available": True,
+            "models": matched[:100],
+            "total": len(matched),
+            "query": q,
+        }
     except Exception as exc:
         return {"available": False, "models": [], "error": str(exc)[:300]}
 

@@ -8,11 +8,35 @@
 import json
 import re
 
+import httpx
 from openai import AsyncOpenAI
 
 from app.config import settings
 
 _JSON_FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.MULTILINE)
+
+
+def _extract_json_object(raw: str) -> dict:
+    """Достаёт JSON из ответа LLM.
+
+    Модели иногда обёртывают JSON текстом или markdown-заборчиками —
+    сначала пробуем прямой парсинг, потом самый внешний блок {…}.
+    """
+    cleaned = _JSON_FENCE.sub("", raw).strip()
+    try:
+        result = json.loads(cleaned)
+        if isinstance(result, dict):
+            return result
+    except json.JSONDecodeError:
+        pass
+    start = cleaned.find("{")
+    end = cleaned.rfind("}")
+    if start == -1 or end <= start:
+        raise ValueError(f"В ответе модели нет JSON-объекта: {cleaned[:120]!r}")
+    result = json.loads(cleaned[start : end + 1])
+    if not isinstance(result, dict):
+        raise ValueError("Модель вернула не объект JSON")
+    return result
 
 
 class LLMClient:
@@ -48,8 +72,14 @@ class LLMClient:
         user: str,
         model: str,
         temperature: float = 0.7,
-        max_tokens: int = 1024,
+        max_tokens: int = 4096,
     ) -> str:
+        """Запрос к чат-completions API.
+
+        Лимит 4096 вместо 1024: модели с «размышлением» (reasoning,
+        например qwen4-35b-a3b) могут потратить весь бюджет на внутренние
+        рассуждения и оборвать ответ до его появления.
+        """
         if not self._client:
             raise RuntimeError("AI_API_KEY не настроен — LLM недоступен")
         response = await self._client.chat.completions.create(
@@ -75,15 +105,24 @@ class LLMClient:
         raw = await self.complete(
             system=system, user=user, model=model, temperature=temperature
         )
-        cleaned = _JSON_FENCE.sub("", raw).strip()
-        return json.loads(cleaned)
+        return _extract_json_object(raw)
 
-    async def list_models(self):
-        """Список моделей, доступных через провайдера/туннель."""
+    async def list_models(self) -> list[str]:
+        """Список моделей провайдера через сырой HTTP (устойчиво к нестандартным ответам)."""
         if not self._client:
             raise RuntimeError("AI_API_KEY не настроен")
-        page = await self._client.models.list()
-        return page
+        resp = await self._client.get("/models", cast_to=httpx.Response)
+        payload = resp.json()
+        data = payload.get("data", payload) if isinstance(payload, dict) else payload
+        ids: list[str] = []
+        for item in data if isinstance(data, list) else []:
+            if isinstance(item, dict) and item.get("id"):
+                ids.append(str(item["id"]))
+            elif isinstance(item, str):
+                ids.append(item)
+            elif isinstance(item, (list, tuple)) and item:
+                ids.append(str(item[0]))
+        return sorted(ids)
 
 
 #: Синглтон клиента для всего приложения
