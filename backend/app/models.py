@@ -10,7 +10,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from sqlalchemy import DateTime, Enum, ForeignKey, Integer, Numeric, String, Text, func
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -246,6 +246,34 @@ class Holder(Base):
     type: Mapped[str] = mapped_column(String(32))
     location_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("locations.id", ondelete="SET NULL")
+    )
+    # Задание 5: инвентарь конкретного персонажа
+    character_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("player_characters.id", ondelete="CASCADE")
+    )
+
+
+class Spell(Base):
+    """Заклинание из справочника (Задание 5)."""
+
+    __tablename__ = "spells"
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    name: Mapped[str] = mapped_column(String(128), unique=True)
+    level: Mapped[int] = mapped_column(Integer, default=0)   # 0 = заговор
+    school: Mapped[str | None] = mapped_column(String(64))
+    description: Mapped[str | None] = mapped_column(Text)
+    allowed_classes: Mapped[list[str] | None] = mapped_column(ARRAY(String))
+
+
+class CharacterSpell(Base):
+    """Известное заклинание персонажа (свиток заклинаний)."""
+
+    __tablename__ = "character_spells"
+    character_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("player_characters.id", ondelete="CASCADE"), primary_key=True
+    )
+    spell_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("spells.id", ondelete="CASCADE"), primary_key=True
     )
 
 

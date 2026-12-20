@@ -25,7 +25,7 @@ from app.models import (
     Specifications,
     User,
 )
-from app.services import architect, dice, gameplay, npc, orchestrator
+from app.services import architect, character as char_service, dice, gameplay, npc, orchestrator
 from app.services.auth import (
     create_access_token,
     get_current_user,
@@ -427,3 +427,159 @@ async def send_chat_message(
     chat, campaign = await _get_owned_chat(chat_id, user, session)
     turn = await gameplay.chat_turn(session, chat, campaign, body.text, user.username)
     return turn
+
+
+# ==================== Задание 5: персонажи ====================
+
+class CharacterCreateIn(BaseModel):
+    name: str = Field(min_length=2, max_length=128)
+    class_name: str
+    race_name: str | None = None
+    stats: dict[str, int] | None = None            # переопределение характеристик
+    spell_names: list[str] = []                    # выбор заклинаний (магические классы)
+    campaign_id: uuid.UUID | None = None           # привязка к кампании
+
+
+class CharacterEditIn(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=128)
+    hp: int | None = Field(default=None, ge=0, le=999)
+    class_name: str | None = None
+    stats: dict[str, int] | None = None
+    spell_names: list[str] | None = None
+
+
+@router.get("/game/character-options")
+async def character_options(
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    """Меню создания персонажа: классы, расы и справочник заклинаний."""
+    from app.models import Class_, Race, Spell
+    from app.services.character import DEFAULT_STATS
+
+    cls_rows = (await session.execute(select(Class_))).scalars().all()
+    race_rows = (await session.execute(select(Race))).scalars().all()
+    spell_rows = (
+        await session.execute(select(Spell).order_by(Spell.level, Spell.name))
+    ).scalars().all()
+
+    return {
+        "classes": [
+            {"name": c.name, "description": c.description,
+             "default_stats": DEFAULT_STATS.get(c.name, {})}
+            for c in cls_rows
+        ],
+        "races": [{"name": r.name, "description": r.description} for r in race_rows],
+        "spells": [
+            {"name": s.name, "level": s.level, "school": s.school,
+             "description": s.description, "allowed_classes": s.allowed_classes or []}
+            for s in spell_rows
+        ],
+    }
+
+
+@router.post("/characters", status_code=201)
+async def create_character_endpoint(
+    body: CharacterCreateIn,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    """Создать персонажа при создании кампании (класс/раса/статы/заклинания)."""
+    if body.campaign_id is not None:
+        await _get_owned_campaign(body.campaign_id, user, session)
+    result = await char_service.create_character(
+        session,
+        user=user,
+        name=body.name,
+        class_name=body.class_name,
+        race_name=body.race_name,
+        stats=body.stats,
+        spell_names=body.spell_names,
+        campaign_id=body.campaign_id,
+    )
+    return result
+
+
+async def _load_my_character(
+    campaign_id: uuid.UUID, user: User, session: AsyncSession
+) -> PlayerCharacter | None:
+    return (
+        await session.execute(
+            select(PlayerCharacter).where(
+                PlayerCharacter.user_id == user.id,
+                PlayerCharacter.campaign_id == campaign_id,
+            )
+        )
+    ).scalars().first()
+
+
+@router.get("/campaigns/{campaign_id}/my-character")
+async def my_character_in_campaign(
+    campaign_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    """Лист моего персонажа в рамках кампании (или null, если ещё не создан)."""
+    await _get_owned_campaign(campaign_id, user, session)
+    pc = await _load_my_character(campaign_id, user, session)
+    if pc is None:
+        return {"character": None}
+    return {"character": await char_service.build_sheet(session, pc)}
+
+
+@router.get("/characters/{char_id}/sheet")
+async def character_sheet(
+    char_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    pc = await char_service._owned_pc(session, char_id, user)
+    return await char_service.build_sheet(session, pc)
+
+
+@router.patch("/characters/{char_id}")
+async def edit_character(
+    char_id: uuid.UUID,
+    body: CharacterEditIn,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    """Редактирование персонажа (имя, hp, характеристики, заклинания, класс)."""
+    pc = await char_service._owned_pc(session, char_id, user)
+    return await char_service.apply_edits(
+        session,
+        pc,
+        name=body.name,
+        hp=body.hp,
+        stats=body.stats,
+        spell_names=body.spell_names,
+        class_name=body.class_name,
+    )
+
+
+class ItemGrantIn(BaseModel):
+    item_name: str = Field(min_length=1, max_length=128)
+
+
+@router.post("/characters/{char_id}/inventory", status_code=201)
+async def give_item(
+    char_id: uuid.UUID,
+    body: ItemGrantIn,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    """Положить предмет в инвентарь персонажа."""
+    pc = await char_service._owned_pc(session, char_id, user)
+    return await char_service.grant_item(session, pc, body.item_name.strip())
+
+
+@router.delete("/characters/{char_id}/inventory/{holder_id}")
+async def take_item(
+    char_id: uuid.UUID,
+    holder_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    """Выбросить предмет из инвентаря."""
+    pc = await char_service._owned_pc(session, char_id, user)
+    await char_service.remove_item(session, pc, holder_id)
+    return {"ok": True}

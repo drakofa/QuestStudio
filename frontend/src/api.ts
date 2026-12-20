@@ -93,6 +93,37 @@ export interface TurnResult {
   reason?: string
 }
 
+// ---------- Задание 5: персонажи ----------
+
+export interface SpellInfo {
+  name: string
+  level: number
+  school: string | null
+  description: string | null
+  allowed_classes: string[]
+}
+
+export interface CharacterOptions {
+  classes: { name: string; description: string | null; default_stats: Record<string, number> }[]
+  races: { name: string; description: string | null }[]
+  spells: SpellInfo[]
+}
+
+export interface CharacterSheet {
+  id: string
+  name: string | null
+  level: number
+  hp: number
+  experience: number
+  class: string | null
+  race: string | null
+  campaign_id: string | null
+  stats: Record<string, number>
+  modifiers: Record<string, number>
+  spells: { name: string; level: number; school: string | null; description: string | null }[]
+  inventory: { holder_id: string; name: string; description: string | null; weight: number }[]
+}
+
 // ---------- Эндпоинты ----------
 
 export const api = {
@@ -121,4 +152,44 @@ export const api = {
 
   rollDice: (payload?: Record<string, unknown>) =>
     request<{ description: string; engine: string }>('/dice/roll', payload ?? {}),
+
+  // ---------- Персонажи (Задание 5) ----------
+  charOptions: () => request<CharacterOptions>('/game/character-options', undefined, 'GET'),
+  createCharacter: (payload: {
+    name: string
+    class_name: string
+    race_name?: string | null
+    stats?: Record<string, number>
+    spell_names?: string[]
+    campaign_id?: string | null
+  }) => request<{ id: string; name: string; hp: number }>('/characters', payload),
+  myCharacter: (campaignId: string) =>
+    request<{ character: CharacterSheet | null }>(
+      `/campaigns/${campaignId}/my-character`,
+      undefined,
+      'GET',
+    ),
+  sheet: (charId: string) =>
+    request<CharacterSheet>(`/characters/${charId}/sheet`, undefined, 'GET'),
+  editCharacter: (
+    charId: string,
+    patch: Partial<{
+      name: string
+      hp: number
+      class_name: string
+      stats: Record<string, number>
+      spell_names: string[]
+    }>,
+  ) => request<CharacterSheet>(`/characters/${charId}`, patch, 'PATCH'),
+  addItem: (charId: string, itemName: string) =>
+    request<{ holder_id: string; item: string }>(
+      `/characters/${charId}/inventory`,
+      { item_name: itemName },
+    ),
+  removeItem: (charId: string, holderId: string) =>
+    request<{ ok: boolean }>(
+      `/characters/${charId}/inventory/${holderId}`,
+      undefined,
+      'DELETE',
+    ),
 }

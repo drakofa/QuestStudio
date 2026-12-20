@@ -4,11 +4,13 @@ import type { UserInfo } from './api'
 import AuthScreen from './screens/AuthScreen'
 import CampaignsScreen from './screens/CampaignsScreen'
 import ChatScreen from './screens/ChatScreen'
+import CharacterScreen from './screens/CharacterScreen'
 
 type View =
   | { kind: 'auth' }
   | { kind: 'campaigns' }
   | { kind: 'chat'; campaignId: string }
+  | { kind: 'character'; campaignId: string; editing: boolean }
 
 /** QuestStudio — корневой компонент: авторизация -> кампании -> чат. */
 function App() {
@@ -63,11 +65,25 @@ function App() {
     )
   }
 
+  if (view.kind === 'character') {
+    return (
+      <CharacterScreen
+        campaignId={view.campaignId}
+        editing={view.editing}
+        onDone={() => setView({ kind: 'chat', campaignId: view.campaignId })}
+        onCancel={() => setView({ kind: 'chat', campaignId: view.campaignId })}
+      />
+    )
+  }
+
   if (view.kind === 'chat') {
     return (
       <ChatScreen
         campaignId={view.campaignId}
         onBack={() => setView({ kind: 'campaigns' })}
+        onManageCharacter={(editing) =>
+          setView({ kind: 'character', campaignId: view.campaignId, editing })
+        }
       />
     )
   }

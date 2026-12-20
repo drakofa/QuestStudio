@@ -41,7 +41,13 @@ export default function CampaignsScreen({ user, onLogout, onOpenCampaign }: Prop
         `Мир «${result.world_name}» создан: локаций ${result.locations_created}, квестов ${result.quests_created} ✨`,
       )
       setPrompt('')
-      await load()
+      // Требование задания: при создании кампании игрок сразу переходит
+      // к созданию персонажа (открываем чат — там появится экран героя)
+      if (typeof result.campaign_id === 'string') {
+        onOpenCampaign(result.campaign_id)
+      } else {
+        await load()
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Не удалось создать кампанию')
     } finally {
