@@ -74,6 +74,7 @@ export interface CampaignDetails {
   world: { name: string; history: string | null } | null
   locations: { name: string; description: string | null }[]
   quests: { title: string; description: string | null; status: string }[]
+  npcs: { tag: string; name: string; description: string | null; hostility: string }[]
 }
 
 export interface ChatMessage {

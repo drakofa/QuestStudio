@@ -354,13 +354,14 @@ async def campaign_details(
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> dict:
-    """Карточка кампании: мир, локации, квесты."""
-    from app.models import Location, Quest, World
+    """Карточка кампании: мир, локации, квесты, жители."""
+    from app.models import Character, Location, NPC, Quest, World
 
     campaign = await _get_owned_campaign(campaign_id, user, session)
     world = None
     locations: list = []
     quests: list = []
+    npcs: list = []
     if campaign.world_id is not None:
         world = (
             await session.execute(select(World).where(World.id == campaign.world_id))
@@ -373,6 +374,30 @@ async def campaign_details(
         quests = (
             await session.execute(select(Quest).where(Quest.world_id == campaign.world_id))
         ).scalars().all()
+        npc_rows = (
+            await session.execute(
+                select(NPC).where(NPC.location_id.in_([l.id for l in locations]))
+            )
+        ).scalars().all()
+        if npc_rows:
+            names = dict(
+                (
+                    await session.execute(
+                        select(Character.id, Character.name).where(
+                            Character.id.in_([n.id for n in npc_rows])
+                        )
+                    )
+                ).all()
+            )
+            npcs = [
+                {
+                    "tag": n.tag,
+                    "name": names.get(n.id, "???"),
+                    "description": n.description,
+                    "hostility": getattr(n.hostility, "value", n.hostility),
+                }
+                for n in npc_rows
+            ]
     return {
         "id": str(campaign.id),
         "name": campaign.name,
@@ -385,6 +410,7 @@ async def campaign_details(
              "status": getattr(q.status, "value", q.status)}
             for q in quests
         ],
+        "npcs": npcs,
     }
 
 
@@ -416,12 +442,24 @@ async def open_chat(
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> dict:
-    """Открыть игровой чат внутри своей кампании."""
+    """Открыть игровой чат внутри своей кампании.
+
+    Идемпотентно (Задание 7): если чат для кампании уже есть — возвращаем
+    существующий, а не создаём новый. Раньше каждый вход рождал пустой чат,
+    и история диалога «пропадала» при уходе с экрана.
+    """
     await _get_owned_campaign(body.campaign_id, user, session)
+    existing = (
+        await session.execute(
+            select(Chat).where(Chat.campaign_id == body.campaign_id)
+        )
+    ).scalars().first()
+    if existing is not None:
+        return {"chat_id": str(existing.id), "reused": True}
     chat = Chat(campaign_id=body.campaign_id)
     session.add(chat)
     await session.commit()
-    return {"chat_id": str(chat.id)}
+    return {"chat_id": str(chat.id), "reused": False}
 
 
 @router.get("/chats/{chat_id}/messages")

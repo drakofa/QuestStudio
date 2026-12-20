@@ -9,7 +9,7 @@
 import random
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -32,16 +32,27 @@ _GM_FALLBACKS = [
 
 
 async def _pick_npc_for_campaign(session: AsyncSession, campaign: Campaign) -> NPC | None:
-    """Выбрать НПС, подходящего кампании: сначала из её мира, затем любой."""
+    """Выбрать НПС кампании СЛУЧАЙНО: сначала жители её мира, затем любой.
+
+    Раньше всегда брался первый найденный — поэтому диалог везде начинал
+    один и тот же персонаж. Теперь кандидаты перемешиваются через func.random().
+    """
     # НПС на локациях мира кампании
     if campaign.world_id is not None:
         loc_ids = select(Location.id).where(Location.world_id == campaign.world_id)
         npc_row = (
-            await session.execute(select(NPC).where(NPC.location_id.in_(loc_ids)).limit(1))
-        ).scalar_one_or_none()
+            await session.execute(
+                select(NPC)
+                .where(NPC.location_id.in_(loc_ids))
+                .order_by(func.random())
+                .limit(1)
+            )
+        ).scalars().first()
         if npc_row is not None:
             return npc_row
-    return (await session.execute(select(NPC).limit(1))).scalar_one_or_none()
+    return (
+        await session.execute(select(NPC).order_by(func.random()).limit(1))
+    ).scalars().first()
 
 
 async def gm_narrate(session: AsyncSession, chat: Chat, campaign: Campaign, text: str) -> tuple[str, str, str]:

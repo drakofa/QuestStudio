@@ -149,6 +149,7 @@ export default function ChatScreen({ campaignId, onBack, onManageCharacter }: Pr
       {details && details.locations.length > 0 && (
         <p className="text-xs text-gray-500 truncate">
           📍 {details.locations.map((l) => l.name).join(' · ')} — квестов: {details.quests.length}
+          {details.npcs?.length ? ` · жителей: ${details.npcs.length}` : ''}
         </p>
       )}
 

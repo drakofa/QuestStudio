@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.llm import llm
-from app.models import AiModel, Campaign, Location, Quest, User, World
+from app.models import AiModel, Campaign, Character, Hostility, Location, NPC, Quest, User, World
 
 ARCHITECT_MODEL_CODE = "architect"
 
@@ -25,7 +25,9 @@ _ARCHITECT_SYSTEM = """Ты — Архитектор игровых миров �
   "campaign": {"name": "...", "description": "..."},
   "world":    {"name": "...", "history": "..."},
   "locations": [{"name": "...", "description": "..."}],   // 2-4 штуки
-  "quests":    [{"title": "...", "description": "..."}]   // 2-3 первых квеста
+  "quests":    [{"title": "...", "description": "..."}],  // 2-3 первых квеста
+  "npcs":      [{"name": "...", "description": "...", "needs": "...",
+                 "hostility": "friendly|neutral|hostile"}] // 2-3 жителя этого мира
 }
 Ответ только на русском, без пояснений вне JSON."""
 
@@ -70,6 +72,20 @@ def _fallback_content(request_text: str) -> dict[str, Any]:
         "quests": [
             {"title": "Пропавшая карета", "description": "На пути через Лес Шёплота исчезла карета золотого купца."},
             {"title": "Колонна дыма", "description": "Разведчики доложили о дыме над старым фортом."},
+        ],
+        "npcs": [
+            {
+                "name": "Марта Пристальщица",
+                "description": "Пожилой смотритель причала, знающая каждый корабль в порту.",
+                "needs": "хочет узнать, кто возит ночью грузы мимо таможни",
+                "hostility": "neutral",
+            },
+            {
+                "name": "Велена Прорицательница",
+                "description": "Нищая гадалка, читающая карты у старых ворот.",
+                "needs": "ищет смельчака, готового выслушать её предсказания",
+                "hostility": "friendly",
+            },
         ],
     }
 
@@ -137,6 +153,30 @@ async def generate_campaign(
         for l in content.get("locations", [])
     ]
     session.add_all(locations)
+    await session.flush()  # чтобы у локаций появились id для привязки НПС
+
+    # ---------- НПС этого мира (чтобы диалог вели свои жители, а не чужаки) ----------
+    npc_rows: list[NPC] = []
+    for i, n in enumerate(content.get("npcs", [])[:4]):
+        try:
+            hostility_enum = Hostility(str(n.get("hostility", "neutral")).lower())
+        except ValueError:
+            hostility_enum = Hostility.neutral
+        char_id = uuid.uuid4()
+        session.add(Character(id=char_id, name=n.get("name") or f"Житель {i + 1}"))
+        npc_rows.append(
+            NPC(
+                id=char_id,
+                tag=f"npc_{uuid.uuid4().hex[:8]}",
+                description=n.get("description"),
+                needs=n.get("needs"),
+                hostility=hostility_enum,
+                location_id=locations[i % len(locations)].id if locations else None,
+                generated_by=model_id,
+            )
+        )
+    if npc_rows:
+        session.add_all(npc_rows)
 
     quests = [
         Quest(
@@ -160,4 +200,5 @@ async def generate_campaign(
         "world_name": world.name,
         "locations_created": len(locations),
         "quests_created": len(quests),
+        "npcs_created": len(npc_rows),
     }
