@@ -48,7 +48,7 @@ docker compose up -d --build
 | Сервис | Адрес | Логин / Пароль |
 |---|---|---|
 | pgAdmin | http://localhost:5050 | см. `secrets/passwords.txt` |
-| PostgreSQL | localhost:5432 | см. `secrets/passwords.txt` |
+| PostgreSQL | localhost:5433 | см. `secrets/passwords.txt` |
 | API + Swagger | http://localhost:8000/docs | — |
 
 ### 4. Подключение БД в pgAdmin
