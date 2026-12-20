@@ -10,10 +10,13 @@ function App() {
 
   async function checkBackend() {
     try {
-      const res = await fetch('/health')
+      // Через прокси Vite: /api/* -> http://localhost:8000/*
+      const res = await fetch('/api/ai/status')
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const data = await res.json()
-      setStatus(`Backend отвечает: ${data.status} (БД: ${data.database})`)
+      setStatus(
+        `Backend connected! Mode: ${data.mode} (${data.roles?.orchestrator?.model ?? '—'})`,
+      )
     } catch {
       setStatus('Backend недоступен — запустите: docker compose up -d --build')
     }

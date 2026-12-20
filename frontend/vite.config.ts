@@ -11,7 +11,9 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
     port: 5173,
-    // Проксирование API-запросов на FastAPI backend
+    // Проксирование API-запросов на FastAPI backend.
+    // Префикс /api НЕ срезаем: backend сам объявляет роуты с /api
+    // (/api/chat, /api/dice/roll, /api/ai/status ...)
     proxy: {
       '/api': {
         target: 'http://localhost:8000',
