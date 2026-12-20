@@ -68,3 +68,14 @@ npm run dev    # http://localhost:5173
 
 ## Безопасность
 Файл `secrets/passwords.txt` и `.env` добавлены в `.gitignore` и никогда не попадут в репозиторий. В git хранится только `.env.example` с placeholder-значениями.
+
+## Схема базы данных (Задание 2)
+
+Полная схема — `backend/db/init.sql` (применяется автоматически при первом старте).
+ORM-модели — `backend/app/models.py`, подключение — `backend/app/database.py`.
+
+**22 сущности:** users, ai_models, classes, races, characters (+ наследники `player_characters`, `npcs` через PostgreSQL `INHERITS`), specifications, abilities, continents, worlds, campaigns, locations, items, holders, countries, cities, religions (+ M:N `city_religions`), monuments, quests, chats, messages (+ M:N связка способностей `character_abilities`).
+
+**ENUM-типы:** `hostility` (hostile/neutral/friendly), `campaign_status` (draft/in_progress/completed/archived), `quest_status` (not_started/in_progress/completed/failed).
+
+Все UUID генерируются через `gen_random_uuid()`. Связи «ИИ-модель генерирует сущность» реализованы колонкой `generated_by` в таблицах мира (worlds, locations, continents, countries, cities, religions, monuments, npcs) и `model_id` в quests/messages.
