@@ -1,0 +1,40 @@
+# =====================
+# Секреты и пароли (НИКОГДА не коммитим!)
+# =====================
+secrets/
+*.env
+!.env.example
+
+# =====================
+# Python / Backend
+# =====================
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+
+# =====================
+# Node.js / Frontend
+# =====================
+node_modules/
+dist/
+build/
+.vite/
+npm-debug.log*
+
+# =====================
+# IDE / ОС
+# =====================
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# =====================
+# Логи и БД
+# =====================
+*.log
+postgres-data/
