@@ -188,6 +188,33 @@ async def ai_ping(body: AiPingIn) -> dict:
         return {"ok": False, "error": str(exc)[:300]}
 
 
+@router.get("/ai/models")
+async def ai_models() -> dict:
+    """Какие модели доступны через текущий провайдер/туннель (AITUNNEL)."""
+    if not llm.available:
+        return {"available": False, "models": [], "hint": "Заполните AI_API_KEY в .env"}
+    try:
+        page = await llm.list_models()
+        names = sorted(m.id for m in page)
+        return {"available": True, "models": names[:50], "total": len(names)}
+    except Exception as exc:
+        return {"available": False, "models": [], "error": str(exc)[:300]}
+
+
+class OrchestratorInspectIn(BaseModel):
+    message: str = Field(min_length=1, max_length=2000)
+
+
+@router.post("/orchestrator/inspect")
+async def orchestrator_inspect(body: OrchestratorInspectIn) -> dict:
+    """Интерфейс взаимодействия с ботом-Оркестратором: безопасен ли
+    запрос, кому маршрутизируется (НПС/Архитектор), какой контекст уйдёт дальше.
+    Сообщение НЕ выполняется — только анализ решения Оркестратора.
+    """
+    decision = await orchestrator.process_message(body.message)
+    return decision.to_dict()
+
+
 # ==================== Задание 4: аккаунты, кампании, чат ====================
 
 class RegisterIn(BaseModel):

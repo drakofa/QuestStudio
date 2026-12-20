@@ -78,6 +78,13 @@ class LLMClient:
         cleaned = _JSON_FENCE.sub("", raw).strip()
         return json.loads(cleaned)
 
+    async def list_models(self):
+        """Список моделей, доступных через провайдера/туннель."""
+        if not self._client:
+            raise RuntimeError("AI_API_KEY не настроен")
+        page = await self._client.models.list()
+        return page
+
 
 #: Синглтон клиента для всего приложения
 llm = LLMClient()

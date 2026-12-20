@@ -61,6 +61,7 @@ async def speak(
 
     engine = "llm"
     reply: str | None = None
+    llm_error = ""
     if llm.available:
         try:
             system = _NPC_SYSTEM_TEMPLATE.format(
@@ -78,7 +79,8 @@ async def speak(
                 model=settings.ai_npc_model,
                 temperature=settings.ai_npc_temperature,
             )
-        except Exception:
+        except Exception as exc:
+            llm_error = str(exc)[:200]
             reply = None
     if not reply:
         engine = "heuristic"
@@ -108,6 +110,7 @@ async def speak(
 
     return {
         "engine": engine,
+        "llm_error": llm_error,
         "npc_tag": npc.tag,
         "npc_name": npc.character.name,
         "chat_id": str(chat.id),

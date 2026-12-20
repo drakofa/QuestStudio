@@ -124,6 +124,24 @@ export interface CharacterSheet {
   inventory: { holder_id: string; name: string; description: string | null; weight: number }[]
 }
 
+// ---------- Задание 6: ИИ-диагностика и Оркестратор ----------
+
+export interface AiStatus {
+  llm_available: boolean
+  mode: string
+  base_url: string
+  roles: Record<string, { model: string; temperature: number }>
+}
+
+export interface OrchestratorDecision {
+  safe: boolean
+  route: 'npc' | 'architect'
+  reason: string
+  context_for_ai: string
+  engine: 'llm' | 'heuristic'
+  llm_error?: string
+}
+
 // ---------- Эндпоинты ----------
 
 export const api = {
@@ -192,4 +210,17 @@ export const api = {
       undefined,
       'DELETE',
     ),
+
+  // ---------- ИИ-консоль (Задание 6) ----------
+  aiStatus: () => request<AiStatus>('/ai/status', undefined, 'GET'),
+  aiPing: (message = 'Напиши одно слово: готов') =>
+    request<{ ok: boolean; reply?: string; error?: string }>('/ai/ping', { message }),
+  aiModels: () =>
+    request<{ available: boolean; models: string[]; total?: number; hint?: string; error?: string }>(
+      '/ai/models',
+      undefined,
+      'GET',
+    ),
+  orchestratorInspect: (message: string) =>
+    request<OrchestratorDecision>('/orchestrator/inspect', { message }),
 }

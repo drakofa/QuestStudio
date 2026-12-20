@@ -3,9 +3,15 @@
 Запуск при поднятом backend: python tests/test_task4_flow.py
 """
 import json
+import random
+import string
 import sys
 import urllib.error
 import urllib.request
+
+# Устойчивость к кодировке консоли Windows (cp866/cp1252 не умеют в эмодзи)
+if hasattr(sys.stdout, 'reconfigure'):
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 
 BASE = "http://localhost:8000"
 TOKEN: str | None = None

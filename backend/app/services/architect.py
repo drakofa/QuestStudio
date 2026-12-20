@@ -85,6 +85,7 @@ async def generate_campaign(
     # ---------- Контент: LLM или шаблон ----------
     engine = "llm"
     content: dict[str, Any] | None = None
+    llm_error = ""
     if llm.available:
         try:
             content = await llm.complete_json(
@@ -93,7 +94,8 @@ async def generate_campaign(
                 model=settings.ai_architect_model,
                 temperature=settings.ai_architect_temperature,
             )
-        except Exception:
+        except Exception as exc:
+            llm_error = str(exc)[:200]
             content = None
     if not content:
         engine = "heuristic"
@@ -151,6 +153,7 @@ async def generate_campaign(
 
     return {
         "engine": engine,
+        "llm_error": llm_error,
         "campaign_id": str(campaign.id),
         "campaign_name": campaign.name,
         "world_id": str(world.id),

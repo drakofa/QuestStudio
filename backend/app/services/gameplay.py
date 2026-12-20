@@ -44,25 +44,29 @@ async def _pick_npc_for_campaign(session: AsyncSession, campaign: Campaign) -> N
     return (await session.execute(select(NPC).limit(1))).scalar_one_or_none()
 
 
-async def gm_narrate(session: AsyncSession, chat: Chat, campaign: Campaign, text: str) -> tuple[str, str]:
-    """Реплика Мастера игры: LLM при наличии ключа, иначе шаблон."""
+async def gm_narrate(session: AsyncSession, chat: Chat, campaign: Campaign, text: str) -> tuple[str, str, str]:
+    """Реплика Мастера игры: LLM при наличии ключа, иначе шаблон.
+
+    Возвращает (текст, движок, ошибка LLM если он падал).
+    """
     engine = "llm"
     reply: str | None = None
+    llm_error = ""
     if llm.available:
         try:
-            world_name = campaign.name  # название мира подтянется детально ниже
             reply = await llm.complete(
-                system=_GM_SYSTEM.format(campaign=campaign.name, world=world_name),
+                system=_GM_SYSTEM.format(campaign=campaign.name, world=campaign.name),
                 user=text,
                 model=settings.ai_architect_model,
                 temperature=0.7,
             )
-        except Exception:
+        except Exception as exc:
+            llm_error = str(exc)[:200]
             reply = None
     if not reply:
         engine = "heuristic"
         reply = random.choice(_GM_FALLBACKS)
-    return reply, engine
+    return reply, engine, llm_error
 
 
 async def chat_turn(
@@ -96,7 +100,7 @@ async def chat_turn(
         decision.route = "architect"
 
     # --- ветка Архитектора (Мастер игры) ---
-    reply, engine = await gm_narrate(session, chat, campaign, text)
+    reply, engine, llm_error = await gm_narrate(session, chat, campaign, text)
     session.add(Message(chat_id=chat.id, text=text, sender=player_name))
     session.add(Message(chat_id=chat.id, text=reply, sender="Мастер игры"))
     await session.commit()
@@ -104,6 +108,7 @@ async def chat_turn(
         "blocked": False,
         "route": "architect",
         "engine": engine,
+        "llm_error": llm_error,
         "reply": reply,
         "sender": "Мастер игры",
     }

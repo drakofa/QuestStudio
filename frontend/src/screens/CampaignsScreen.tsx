@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { api } from '../api'
 import type { CampaignItem, UserInfo } from '../api'
+import AiConsolePanel from './AiConsolePanel'
 
 interface Props {
   user: UserInfo
@@ -91,6 +92,9 @@ export default function CampaignsScreen({ user, onLogout, onOpenCampaign }: Prop
         {notice && <p className="text-sm text-emerald-400">{notice}</p>}
         {error && <p className="text-sm text-red-400">{error}</p>}
       </form>
+
+      {/* ИИ-консоль: взаимодействие с Оркестратором и диагностика туннеля */}
+      <AiConsolePanel />
 
       <section className="space-y-3">
         <h2 className="font-semibold text-lg text-gray-300">Мои кампании</h2>

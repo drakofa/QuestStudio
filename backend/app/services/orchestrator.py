@@ -63,6 +63,7 @@ class RoutingDecision:
     reason: str                      # объяснение решения
     context_for_ai: str              # 1.3 контекст для следующего ИИ
     engine: str                      # "llm" или "heuristic" (без ключа API)
+    llm_error: str = ""              # ошибка LLM, если он упал и мы упали в эвристику
 
     def to_dict(self) -> dict:
         return {
@@ -71,6 +72,7 @@ class RoutingDecision:
             "reason": self.reason,
             "context_for_ai": self.context_for_ai,
             "engine": self.engine,
+            "llm_error": self.llm_error,
         }
 
 
@@ -142,8 +144,10 @@ async def process_message(message: str) -> RoutingDecision:
                 context_for_ai=str(data.get("context_for_ai", "")),
                 engine="llm",
             )
-        except Exception:
-            pass  # LLM недоступен или вернул битый JSON — падаем в эвристику
+        except Exception as exc:
+            fallback_error = str(exc)[:200]  # LLM упал — падаем в эвристику, но логируем причину
+    else:
+        fallback_error = ""
 
     # ---- 1.2/1.3 Эвристический режим ----
     route, why = _classify_route_heuristic(message)
@@ -157,4 +161,5 @@ async def process_message(message: str) -> RoutingDecision:
         reason=f"Эвристическая классификация: {why}",
         context_for_ai=context,
         engine="heuristic",
+        llm_error=fallback_error,
     )
