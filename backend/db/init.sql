@@ -155,29 +155,33 @@ CREATE TABLE holders (
     location_id UUID REFERENCES locations(id) ON DELETE SET NULL
 );
 -- ---------------------------------------------------------
--- 1.3 NPC — неигровой персонаж (наследник characters)
+-- 1.3 NPC — неигровой персонаж
+-- Наследование от characters: общая PK-ссылка (composition),
+-- что сохраняет целостность внешних ключей (в отличие от физического INHERITS)
 -- ENUM Hostility; связь 30: Location 1:N NPC «Содержит»
 -- ---------------------------------------------------------
 CREATE TABLE npcs (
+    id          UUID PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
     tag         VARCHAR(64) NOT NULL UNIQUE,
     description TEXT,
     needs       TEXT,
     hostility   hostility NOT NULL DEFAULT 'neutral',
     location_id UUID REFERENCES locations(id) ON DELETE SET NULL
-) INHERITS (characters);
+);
 
 -- ---------------------------------------------------------
 -- 1.2 PlayerCharacter — игровой персонаж пользователя
--- (наследник characters)
+-- (наследник characters через общую PK-ссылку)
 -- Связи 1 (User 1:N), 4/5/6 (class/race/ability), 9 (Campaign N:1)
 -- ---------------------------------------------------------
 CREATE TABLE player_characters (
+    id          UUID PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
     user_id     UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     class_id    UUID REFERENCES classes(id) ON DELETE SET NULL,
     race_id     UUID REFERENCES races(id) ON DELETE SET NULL,
     ability_id  UUID REFERENCES abilities(id) ON DELETE SET NULL,
     campaign_id UUID REFERENCES campaigns(id) ON DELETE SET NULL
-) INHERITS (characters);
+);
 
 -- M:N способностей у персонажа (дополнение к связи 6)
 CREATE TABLE character_abilities (
@@ -323,4 +327,30 @@ INSERT INTO abilities (name, description, class_id) VALUES
 
 INSERT INTO ai_models (code, prompt, type) VALUES
     ('gpt-4o-mini', 'Ты — ассистент мастера D&D. Генерируй квесты, NPC и описания локаций в жанре фэнтези.', 'llm'),
-    ('quest-gen-v1', 'Генератор сюжетных линий для настольной ролевой игры.', 'llm');
+    ('quest-gen-v1', 'Генератор сюжетных линий для настольной ролевой игры.', 'llm')
+ON CONFLICT (code) DO NOTHING;
+
+-- Три ИИ-роли бизнес-логики (Задание 3): у каждой своя модель и настройки
+INSERT INTO ai_models (code, prompt, type) VALUES
+    ('orchestrator',
+     'Оркестратор QuestStudio: проверяет сообщение на безопасность и промпт-инъекции, '
+     'маршрутизирует его НПС или Архитектору, формирует контекст для следующего ИИ. '
+     'Модель: gpt-4o-mini, температура 0.0 (точная классификация).', 'llm'),
+    ('architect',
+     'Архитектор QuestStudio: создаёт кампанию и игровой мир, наполняет его локациями, '
+     'генерирует первые квесты. Модель: gpt-4o, температура 0.8 (креативная генерация).', 'llm'),
+    ('npc',
+     'НПС QuestStudio: отыгрывает роль неигрового персонажа в характере, '
+     'используя его описание, потребности и уровень враждебности. '
+     'Модель: gpt-4o-mini, температура 0.9 (экспрессивный отыгрыш).', 'llm')
+ON CONFLICT (code) DO NOTHING;
+
+-- Демо-НПС для тестов отыгрыша (базовая запись в characters + профиль в npcs)
+WITH c AS (
+    INSERT INTO characters (name) VALUES ('Гаррен Старый') RETURNING id
+)
+INSERT INTO npcs (id, tag, description, needs, hostility)
+SELECT c.id, 'ranger_old',
+       'Мудрый следопыт, знающий все тропы Леса Шёплота. Помнит карту старых дорогий.',
+       'ищет молодого ученика, чтобы передать опыт', 'friendly'
+FROM c;

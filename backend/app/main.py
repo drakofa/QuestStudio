@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
+from app.routers import router as business_router
 
 app = FastAPI(
     title="QuestStudio API",
@@ -36,3 +37,7 @@ async def health() -> dict:
         "ai_provider": settings.ai_provider,
         "ai_model": settings.ai_model,
     }
+
+
+# Бизнес-логика: Оркестратор / Архитектор / НПС / кубики (Задание 3)
+app.include_router(business_router)

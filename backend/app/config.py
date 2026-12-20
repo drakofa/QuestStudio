@@ -18,5 +18,16 @@ class Settings(BaseSettings):
     ai_api_key: str = ""
     ai_model: str = "gpt-4o-mini"
 
+    # --- Задание 3: отдельные модели и настройки для каждой ИИ-роли ---
+    # Оркестратор: быстрый дешёвый классификатор, температура минимальна
+    ai_orchestrator_model: str = "gpt-4o-mini"
+    ai_orchestrator_temperature: float = 0.0
+    # Архитектор: мощная модель для генерации миров, креативность выше
+    ai_architect_model: str = "gpt-4o"
+    ai_architect_temperature: float = 0.8
+    # НПС: отыгрыш роли, максимальная экспрессивность
+    ai_npc_model: str = "gpt-4o-mini"
+    ai_npc_temperature: float = 0.9
+
 
 settings = Settings()

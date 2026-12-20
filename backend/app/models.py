@@ -11,7 +11,7 @@ from decimal import Decimal
 
 from sqlalchemy import DateTime, Enum, ForeignKey, Integer, Numeric, String, Text, func
 from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
 def _uuid_pk() -> Mapped[uuid.UUID]:
@@ -107,16 +107,13 @@ class Specifications(Base):
 
 
 class NPC(Base):
-    """Неигровой персонаж (наследник characters в БД)."""
+    """Неигровой персонаж: базовые поля живут в таблице characters."""
 
     __tablename__ = "npcs"
-    id: Mapped[uuid.UUID] = _uuid_pk()
-    name: Mapped[str] = mapped_column(String(128))
-    level: Mapped[int] = mapped_column(Integer, default=1)
-    experience: Mapped[int] = mapped_column(Integer, default=0)
-    hp: Mapped[int] = mapped_column(Integer, default=10)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
+    id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("characters.id", ondelete="CASCADE"),
+        primary_key=True,
+        default=uuid.uuid4,
     )
     tag: Mapped[str] = mapped_column(String(64), unique=True)
     description: Mapped[str | None] = mapped_column(Text)
@@ -130,19 +127,17 @@ class NPC(Base):
     generated_by: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("ai_models.id", ondelete="SET NULL")
     )
+    character: Mapped["Character"] = relationship(lazy="joined")
 
 
 class PlayerCharacter(Base):
-    """Игровой персонаж пользователя (наследник characters в БД)."""
+    """Игровой персонаж: базовые поля живут в таблице characters."""
 
     __tablename__ = "player_characters"
-    id: Mapped[uuid.UUID] = _uuid_pk()
-    name: Mapped[str] = mapped_column(String(128))
-    level: Mapped[int] = mapped_column(Integer, default=1)
-    experience: Mapped[int] = mapped_column(Integer, default=0)
-    hp: Mapped[int] = mapped_column(Integer, default=10)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
+    id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("characters.id", ondelete="CASCADE"),
+        primary_key=True,
+        default=uuid.uuid4,
     )
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     class_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -157,6 +152,7 @@ class PlayerCharacter(Base):
     campaign_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("campaigns.id", ondelete="SET NULL")
     )
+    character: Mapped["Character"] = relationship(lazy="joined")
 
 
 class User(Base):
